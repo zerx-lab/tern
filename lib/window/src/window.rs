@@ -2111,7 +2111,7 @@ impl<D: Doc> DocWindow<D> {
 		#[cfg(target_os = "macos")]
 		{
 			let proxy = host.proxy();
-			self.trim_waits = self.renderer.when_images_idle(move || proxy.wake());
+			self.trim_waits = self.renderer.when_gpu_idle(move || proxy.wake());
 		}
 	}
 
