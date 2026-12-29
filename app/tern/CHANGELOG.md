@@ -17,15 +17,15 @@ versions (`src/changelog.rs`).
 
 - Each tab remembers its own Files pane width
 
+#### macOS
+
+- Idle windows use less memory, most noticeably after scrolling or animations
+
 ## 1.0.7
 
 ### Changed
 
 - Plain-text `tern capture --scrollback` uses less memory on long terminal histories without embedded surfaces
-
-#### macOS
-
-- Idle windows use less memory, most noticeably after scrolling or animations
 
 ### Fixed
 
