@@ -42,8 +42,8 @@ use crate::ShareData;
 use crate::Tray;
 use crate::{
 	Accelerator, App, Backdrop, ClipboardData, Contents, Cursor, DSize, Decorations, DialogId,
-	Display, DragData, DragOps, DropOp, HostError, Image, KeepAwake, Menu, MessageBox, OpenDialog,
-	Progress, Rect, SaveDialog, Size, TextFieldFrame, TextInput, Vec2, WindowOptions,
+	Display, DragData, DragOps, DropOp, FrameTime, HostError, Image, KeepAwake, Menu, MessageBox,
+	OpenDialog, Progress, Rect, SaveDialog, Size, TextFieldFrame, TextInput, Vec2, WindowOptions,
 };
 #[cfg(feature = "webview")]
 use crate::{EditCommand, WebNav, WebViewId, WebViewLook};
@@ -147,8 +147,9 @@ impl Host {
 	/// cover it, it is minimized, on another Space, or the app is hidden.
 	/// Frames may still run then, but the surface takes no frame for them
 	/// (the renderer reads the same state), so nothing they paint shows.
-	/// True too while a window that shows once attached attaches: its first
-	/// frame presents ahead of the window, so the window comes up with it.
+	/// True too while a window that shows once attached attaches, and in
+	/// [`Self::frame_before_showing`]: its first frame presents ahead of the
+	/// window, so the window comes up with it.
 	pub fn visible(&self) -> bool {
 		self.view.opening()
 			|| self
@@ -181,6 +182,26 @@ impl Host {
 	/// Current time in seconds on the `CACurrentMediaTime` clock.
 	pub fn now(&self) -> f64 {
 		CACurrentMediaTime()
+	}
+
+	/// Whether the running frame is one for a window that shows right after
+	/// it, which [`Self::visible`] counts as on screen.
+	pub fn opening(&self) -> bool {
+		self.view.opening()
+	}
+
+	/// Whether the running callback came from inside [`Window::show`]: the
+	/// window is not up yet, and the run loop not back to taking input.
+	pub fn showing(&self) -> bool {
+		self.view.showing()
+	}
+
+	/// Runs `frame` at once, not on the next display refresh, for a hidden
+	/// window the app shows right after ([`Window::show`]): the window comes
+	/// up with what the frame draws.
+	pub fn frame_before_showing(&mut self, frame: impl FnOnce(&mut Self, FrameTime)) {
+		let view = self.view.clone();
+		view.frame_before_showing(|time| frame(self, time));
 	}
 
 	/// Requests a [`frame`](crate::App::frame) on the next display refresh.
@@ -1635,13 +1656,15 @@ impl Window {
 	}
 
 	fn show_now(&self, activate: bool) {
-		if activate {
-			self.window.makeKeyAndOrderFront(None);
-			#[allow(deprecated, reason = "`activate` does not focus unbundled (cargo run) apps")]
-			NSApplication::sharedApplication(self.window.mtm()).activateIgnoringOtherApps(true);
-		} else {
-			self.window.orderFrontRegardless();
-		}
+		self.view.while_showing(|| {
+			if activate {
+				self.window.makeKeyAndOrderFront(None);
+				#[allow(deprecated, reason = "`activate` does not focus unbundled (cargo run) apps")]
+				NSApplication::sharedApplication(self.window.mtm()).activateIgnoringOtherApps(true);
+			} else {
+				self.window.orderFrontRegardless();
+			}
+		});
 	}
 
 	/// Shows the window as a child of `parent` without making it key

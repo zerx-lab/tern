@@ -514,8 +514,8 @@ struct Launch<D: Doc, F> {
 	display:         Option<&'static str>,
 	/// What the window is built from once it opens.
 	pending:         Option<(F, GpuOpening, WindowOptions)>,
-	/// The window's first showing is held back while the device opens:
-	/// until the window opens on macOS, until its first frame on Windows.
+	/// The window's first showing is held back while the device opens,
+	/// until its first frame.
 	#[cfg(any(target_os = "macos", windows))]
 	show_when_ready: bool,
 	/// A device that opened but could not present; retained until its
@@ -639,11 +639,39 @@ impl<D: Doc, F: FnOnce(Rc<Gpu>, &WindowOptions) -> DocWindow<D>> Launch<D, F> {
 			Some(surface) => window.presenting(surface),
 			None => window,
 		};
-		let window = self.window.insert(window);
-		window.attached(host);
+		self.window.insert(window).attached(host);
+	}
+
+	/// The window opened: draws its first frame and shows it with that, or
+	/// asks for the frame where the window shows already.
+	#[cfg_attr(
+		not(target_os = "macos"),
+		expect(
+			clippy::unused_self,
+			clippy::needless_pass_by_ref_mut,
+			reason = "only macOS draws the frame ahead of showing the window"
+		)
+	)]
+	fn first_frame(&mut self, host: &mut Host) {
 		#[cfg(target_os = "macos")]
-		if self.show_when_ready {
+		if let Some(window) = &mut self.window
+			&& std::mem::take(&mut self.show_when_ready)
+		{
+			host.frame_before_showing(|host, time| window.frame(host, time));
 			host.window().show(true);
+			return;
+		}
+		host.request_frame();
+	}
+
+	/// Tells the open window the view's size, which the platform reported
+	/// while there was no window.
+	fn sized(&mut self, host: &mut Host) {
+		let size = host.size();
+		if let Some(window) = &mut self.window
+			&& !size.is_empty()
+		{
+			window.resized(host, size, host.scale());
 		}
 	}
 
@@ -677,6 +705,12 @@ impl<D: Doc, F: FnOnce(Rc<Gpu>, &WindowOptions) -> DocWindow<D> + 'static> stenc
 			return;
 		}
 		self.open(host);
+		// The device was ready only after the window was made hidden.
+		#[cfg(target_os = "macos")]
+		if self.show_when_ready && self.window.is_some() {
+			self.sized(host);
+			self.first_frame(host);
+		}
 	}
 
 	fn resized(&mut self, host: &mut Host, size: stencil_platform::Size, scale: f64) {
@@ -730,14 +764,10 @@ impl<D: Doc, F: FnOnce(Rc<Gpu>, &WindowOptions) -> DocWindow<D> + 'static> stenc
 		} else {
 			return;
 		}
+		self.sized(host);
 		let Some(window) = self.window.as_mut() else {
 			return;
 		};
-		// The platform reported the view's size while there was no window.
-		let size = host.size();
-		if !size.is_empty() {
-			window.resized(host, size, host.scale());
-		}
 		for event in std::mem::take(&mut self.waited) {
 			let close = matches!(event, Event::CloseRequested);
 			if !window.event(host, event) && close {
@@ -745,7 +775,7 @@ impl<D: Doc, F: FnOnce(Rc<Gpu>, &WindowOptions) -> DocWindow<D> + 'static> stenc
 				return;
 			}
 		}
-		host.request_frame();
+		self.first_frame(host);
 	}
 
 	#[cfg(target_os = "android")]

@@ -272,6 +272,8 @@ pub struct ViewIvars {
 	/// Inside the `attach` of a window that shows once attached: its frames
 	/// draw and present as on screen ([`StencilView::opening`]).
 	opening: Cell<bool>,
+	/// AppKit is ordering the window front ([`StencilView::while_showing`]).
+	showing: Cell<bool>,
 	/// Events and resizes that arrived re-entrantly.
 	queued: RefCell<Vec<Queued>>,
 	/// A [`Proxy::wake`](crate::Proxy::wake) waits on the main queue; shared
@@ -430,6 +432,7 @@ impl ViewIvars {
 			client: RefCell::new(None),
 			attached: Cell::new(false),
 			opening: Cell::new(false),
+			showing: Cell::new(false),
 			queued: RefCell::new(Vec::new()),
 			wake_queued: Arc::new(AtomicBool::new(false)),
 			clock: RefCell::new(None),
@@ -1347,8 +1350,36 @@ impl StencilView {
 		iv.accessibility.attached(self);
 	}
 
+	/// Runs `frame` now for a window its app shows right after: the view
+	/// counts as visible meanwhile ([`Self::opening`]), so the frame presents
+	/// ahead of the window, as [`Self::attach`]'s does. A shown window's
+	/// display link takes several refreshes to start, and the window would
+	/// stay empty until its first tick.
+	pub(crate) fn frame_before_showing(&self, frame: impl FnOnce(FrameTime)) {
+		let iv = self.ivars();
+		let now = CACurrentMediaTime();
+		iv.frame_requested.set(false);
+		iv.frame_gate.ran(now);
+		iv.opening.set(true);
+		frame(FrameTime { now, target: now });
+		iv.opening.set(false);
+	}
+
+	/// Runs `show`, which orders the window front: the events AppKit sends
+	/// the app from inside it are not yet the run loop's.
+	pub(crate) fn while_showing(&self, show: impl FnOnce()) {
+		let outer = self.ivars().showing.replace(true);
+		show();
+		self.ivars().showing.set(outer);
+	}
+
+	/// Whether [`Self::while_showing`] runs.
+	pub(crate) fn showing(&self) -> bool {
+		self.ivars().showing.get()
+	}
+
 	/// Whether the view is inside the `attach` of a window that shows once
-	/// attached ([`Host::visible`]).
+	/// attached, or the frame before a window shows ([`Host::visible`]).
 	pub(crate) fn opening(&self) -> bool {
 		self.ivars().opening.get()
 	}

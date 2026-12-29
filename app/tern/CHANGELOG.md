@@ -48,6 +48,10 @@ versions (`src/changelog.rs`).
 - Switching to or away from Tern's window, or starting a performance report, stuttered with a long chat open
 - Very long chats with thousands of thoughts no longer stutter with every new message
 
+#### macOS
+
+- Windows open with their content already drawn, instead of showing up empty first
+
 ## 1.0.7
 
 ### Changed
