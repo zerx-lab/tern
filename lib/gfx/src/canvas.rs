@@ -644,6 +644,9 @@ pub struct FrameState {
 	/// This plan's copy of what a moved window still holds
 	/// ([`Canvas::ensure_frame`]), encoded before its passes.
 	shift:                   Option<Shift>,
+	/// The system may take the frame target's memory ([`Canvas::doze`]).
+	#[cfg(any(target_os = "macos", target_os = "ios"))]
+	dozing:                  bool,
 }
 
 /// Damage tracking of the persistent frame: tile hashes, scratch and this
@@ -1108,11 +1111,13 @@ impl Canvas {
 			compact:  device.info().uses_compact_pipelines(),
 			frame:    FrameState {
 				frame_target: None,
-				frame_key:    [0; 4],
-				frame_dims:   [0; 2],
-				drawable:     None,
-				frame_at:     [0; 2],
-				shift:        None,
+				frame_key: [0; 4],
+				frame_dims: [0; 2],
+				drawable: None,
+				frame_at: [0; 2],
+				shift: None,
+				#[cfg(any(target_os = "macos", target_os = "ios"))]
+				dozing: false,
 			},
 			damage:   DamageState {
 				tiles:          Vec::new(),
@@ -1413,6 +1418,31 @@ impl Canvas {
 			.targets
 			.retired
 			.extend(self.frame.frame_target.replace(t));
+	}
+
+	/// Between frames, with the GPU done with them: lets the system take the
+	/// persistent frame's memory if it runs short, which only the next plan
+	/// reads.
+	#[cfg(any(target_os = "macos", target_os = "ios"))]
+	pub(crate) fn doze(&mut self) {
+		if let Some(target) = &self.frame.frame_target
+			&& !std::mem::replace(&mut self.frame.dozing, true)
+		{
+			target.texture.set_volatile(true);
+		}
+	}
+
+	/// Takes the persistent frame's memory back before a plan reads it
+	/// ([`Self::doze`]), which redraws all of it if the system took it.
+	#[cfg(any(target_os = "macos", target_os = "ios"))]
+	pub(crate) fn rouse(&mut self) {
+		if std::mem::take(&mut self.frame.dozing)
+			&& let Some(target) = &self.frame.frame_target
+			&& !target.texture.set_volatile(false)
+		{
+			tracing::debug!("the system took the idle frame target");
+			self.damage.full_redraw = true;
+		}
 	}
 
 	/// The persistent frame's texture, once planned.

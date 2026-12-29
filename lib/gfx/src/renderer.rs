@@ -1128,6 +1128,10 @@ pub struct Renderer {
 	/// ([`Self::gpu_behind`]).
 	#[cfg(any(target_os = "macos", target_os = "ios"))]
 	frames_before:            u64,
+	/// Work committed by the end of the last window frame: once it ran, the
+	/// GPU reads none of its targets ([`Self::doze`]).
+	#[cfg(any(target_os = "macos", target_os = "ios"))]
+	frame_work:               u64,
 	/// `Warm::ready_epoch` observed when the last window frame skipped an
 	/// effect still compiling in phase 2; `Some(_)` causes
 	/// [`Self::pipelines_landed`] to report once a background shader lands.
@@ -3471,6 +3475,15 @@ impl Shared {
 }
 
 impl Renderer {
+	/// How long after a window frame to first run [`Self::trim_fragments`]
+	/// when no other frame does: its retained pixels may then go if the
+	/// system runs short ([`Self::doze`]). Longer than a caret's blink.
+	#[cfg(any(target_os = "macos", target_os = "ios"))]
+	pub const FIRST_TRIM: std::time::Duration = std::time::Duration::from_secs(1);
+	/// How long after a window frame to first run [`Self::trim_fragments`]
+	/// when no other frame does.
+	#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+	pub const FIRST_TRIM: std::time::Duration = Self::REST;
 	/// How long after a window frame to run [`Self::trim_fragments`] when no
 	/// other frame does.
 	pub const REST: std::time::Duration = crate::canvas::SPARE_AGE;
@@ -3557,6 +3570,8 @@ impl Renderer {
 			waited_ms: 0.0,
 			#[cfg(any(target_os = "macos", target_os = "ios"))]
 			frames_before: 0,
+			#[cfg(any(target_os = "macos", target_os = "ios"))]
+			frame_work: 0,
 			#[cfg(native)]
 			pending_pipeline_epoch: None,
 			#[cfg(native)]
@@ -3948,10 +3963,45 @@ impl Renderer {
 		self.hand_back();
 		let now = web_time::Instant::now();
 		let hidden = self.fragments.trim(&self.sh, now);
+		#[cfg(any(target_os = "macos", target_os = "ios"))]
+		let doze = self.doze(now);
+		#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+		let doze = None;
 		let rest = self.trim_pools(now);
 		// After the canvases: the targets they held are spare now.
 		let spare = self.trim_spares(now);
-		[hidden, rest, spare].into_iter().flatten().min()
+		// At rest nothing waits for the GPU any more.
+		let doze = doze.filter(|_| rest.is_some());
+		[hidden, doze, rest, spare].into_iter().flatten().min()
+	}
+
+	/// Whether no window frame was handed over for [`Self::REST`] and
+	/// [`Self::trim_fragments`] let go of what the last one left.
+	#[cfg(target_os = "macos")]
+	pub const fn at_rest(&self) -> bool {
+		self.ended.is_none() && self.drawn.is_none()
+	}
+
+	/// Once no window frame was handed over for [`Self::FIRST_TRIM`] at `now`
+	/// and the GPU ran the last one, lets the system take the retained frame's
+	/// memory if it runs short: the window shows its own copy, so an idle
+	/// one needs it only to redraw less next time. Returns how long until
+	/// then (`None`: done).
+	#[cfg(any(target_os = "macos", target_os = "ios"))]
+	pub(crate) fn doze(&mut self, now: web_time::Instant) -> Option<std::time::Duration> {
+		let ended = self.ended?;
+		if self.drawn.is_some() {
+			return None;
+		}
+		let left = Self::FIRST_TRIM.saturating_sub(now.saturating_duration_since(ended));
+		if !left.is_zero() {
+			return Some(left);
+		}
+		if self.root.device.completed() < self.frame_work {
+			return Some(Self::FIRST_TRIM);
+		}
+		self.root.doze();
+		None
 	}
 
 	/// Once no window frame was handed over for [`Self::REST`] at `now`, puts
@@ -5101,6 +5151,10 @@ impl Renderer {
 	fn end_canvases(&mut self, at: web_time::Instant) {
 		let frame = self.sh.frame;
 		self.ended = Some(at);
+		#[cfg(any(target_os = "macos", target_os = "ios"))]
+		{
+			self.frame_work = self.root.device.committed();
+		}
 		self.trim_spares(web_time::Instant::now());
 		self.root.end_frame(&self.sh, frame, at);
 		self.fragments.end_frame(&self.sh, frame, at, true);

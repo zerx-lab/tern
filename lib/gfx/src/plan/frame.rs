@@ -21,6 +21,8 @@ impl Canvas {
 	) {
 		let View { px: [w, h], scale, device: device_scale, clear, clip, window, drawable } = view;
 		let key = view_key(&view);
+		#[cfg(any(target_os = "macos", target_os = "ios"))]
+		self.rouse();
 		self.replay.reset();
 		self.leaves.begin(me.is_some() && drawable.is_none());
 		self.timings.created = 0;

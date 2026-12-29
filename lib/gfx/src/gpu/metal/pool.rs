@@ -232,6 +232,19 @@ impl Pool {
 		}
 	}
 
+	/// Lets go of the surfaces nothing shows, reads or draws into: a window
+	/// at rest needs only the one on screen, and frames make the others
+	/// again as they overlap.
+	pub(super) fn release_spares(&self) {
+		let mut state = self.state.lock();
+		let State { slots, front, .. } = &mut *state;
+		slots.retain(|slot| {
+			slot.leased.load(Ordering::Acquire)
+				|| front.as_ref().is_some_and(|front| Arc::ptr_eq(front, slot))
+				|| slot.surface.is_in_use()
+		});
+	}
+
 	/// Whether a frame could lease a surface now.
 	pub(super) fn available(&self) -> bool {
 		let state = self.state.lock();
@@ -698,6 +711,26 @@ mod tests {
 			assert!(observed.is_ok(), "the accounting waited for the publishing frame");
 		});
 		assert_eq!(pool.state.lock().settled, 1);
+	}
+
+	#[test]
+	fn a_resting_window_keeps_the_surface_on_screen_and_those_out() {
+		let (pool, shared) = pool();
+		let mut leases: Vec<Lease> = (0..COUNT)
+			.map(|_| pool.lease(&shared).unwrap().unwrap())
+			.collect();
+		leases.remove(0).publish_nested();
+		let out = leases.remove(0);
+		drop(leases);
+		pool.release_spares();
+		{
+			let state = pool.state.lock();
+			assert_eq!(state.slots.len(), 2);
+			assert!(state.slots.iter().any(|slot| Arc::ptr_eq(slot, &out.slot)));
+			let front = state.front.as_ref().expect("a frame showed");
+			assert!(state.slots.iter().any(|slot| Arc::ptr_eq(slot, front)));
+		}
+		assert!(pool.lease(&shared).unwrap().is_some(), "the next frame makes one again");
 	}
 
 	#[test]

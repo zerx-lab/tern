@@ -311,6 +311,27 @@ impl Device<Native> {
 	}
 }
 
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+impl Texture {
+	/// Lets the system take its memory whenever it runs short (`volatile`),
+	/// or keeps it from then on; no GPU work uses it meanwhile. Whether its
+	/// texels are still there.
+	pub(crate) fn set_volatile(&self, volatile: bool) -> bool {
+		self
+			.raw
+			.as_ref()
+			.is_none_or(|raw| metal::Device::set_volatile(raw, volatile))
+	}
+
+	/// Takes its memory as the system does from a volatile one.
+	#[cfg(test)]
+	pub(crate) fn purge(&self) {
+		if let Some(raw) = &self.raw {
+			metal::Device::purge(raw);
+		}
+	}
+}
+
 #[cfg(native)]
 const fn readback_len<B: Backend>(texture: &Texture<B>, rect: [u32; 4]) -> usize {
 	rect[2] as usize * rect[3] as usize * texture.format.texel_bytes() as usize

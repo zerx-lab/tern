@@ -1763,6 +1763,42 @@ fn trims_let_go_of_spare_multisampled_attachments() {
 	assert!(!render(&mut renderer, 0.7), "the frame's pixels stayed: it redraws in part");
 }
 
+/// The system may take an idle window's retained frame. The next frame
+/// redraws only its damage if it did not, and everything if it did; either
+/// way it shows what a new window would.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[test]
+fn an_idle_frame_the_system_took_is_drawn_again() {
+	let gpu = Gpu::new().unwrap();
+	let scene = |x: f32| {
+		let mut scene = Scene::new(stencil_color::Rgba8::TRANSPARENT);
+		fill(&mut scene, Rect::new(4.0, 200.0, 40.0, 40.0), Rgba::WHITE);
+		fill(&mut scene, Rect::new(x, 4.0, 20.0, 20.0), Rgba::WHITE);
+		scene
+	};
+	let draw = |r: &mut Renderer, x: f32| {
+		r.render_offscreen(&gpu, &scene(x), &mut NoGlyphs, 256, 256, 1.0, Rgba::BLACK);
+		(r.frame_timings().full_redraw, r.offscreen_texels(&gpu))
+	};
+	let mut renderer = Renderer::new(&gpu);
+	draw(&mut renderer, 4.0);
+	for (taken, x) in [(false, 30.0), (true, 60.0)] {
+		gpu.device.wait();
+		let now = Instant::now();
+		assert!(renderer.doze(now).is_some(), "not right after a frame");
+		assert!(!renderer.root.frame.dozing);
+		assert_eq!(renderer.doze(now + Renderer::FIRST_TRIM), None);
+		assert!(renderer.root.frame.dozing);
+		if taken {
+			renderer.root.frame_texture().unwrap().purge();
+		}
+		let (full, texels) = draw(&mut renderer, x);
+		assert_eq!(full, taken);
+		assert!(!renderer.root.frame.dozing);
+		assert_eq!(texels, draw(&mut Renderer::new(&gpu), x).1);
+	}
+}
+
 /// Free pool targets of what a window shows age by frames, which an idle
 /// one does not draw: they go once it rested, and what it shows stays.
 #[test]

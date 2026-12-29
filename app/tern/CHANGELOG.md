@@ -17,6 +17,10 @@ versions (`src/changelog.rs`).
 
 - Plain-text `tern capture --scrollback` uses less memory on long terminal histories without embedded surfaces
 
+#### macOS
+
+- Idle windows use less memory, most noticeably after scrolling or animations
+
 ### Fixed
 
 - Files show their code again with the minimap on
