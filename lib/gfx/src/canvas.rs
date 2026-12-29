@@ -554,10 +554,22 @@ pub struct View {
 }
 
 impl View {
-	/// The size class of the plan's frame texture, even before it is allocated.
-	pub(crate) fn frame_dims(self, sh: &Shared) -> [u32; 2] {
+	/// The size class of the plan's frame texture, even before it is
+	/// allocated, for a canvas whose texture is `held` texels now. A canvas
+	/// that holds none takes a [`Shared::bucket`] size: most windows keep
+	/// the size they open at, and it leaves less unused than the steps a
+	/// held texture grows in ([`Shared::frame_bucket`]).
+	pub(crate) fn frame_dims(self, sh: &Shared, held: Option<[u32; 2]>) -> [u32; 2] {
+		let Some(window) = self.window else {
+			let first = sh.bucket(self.px);
+			return if held.is_none_or(|held| held == first) {
+				first
+			} else {
+				sh.frame_bucket(self.px)
+			};
+		};
 		let [w, h] = self.px;
-		let [cw, ch] = self.window.map_or(self.px, |v| v.cap);
+		let [cw, ch] = window.cap;
 		sh.frame_bucket([w.max(cw), h.max(ch)])
 	}
 }
@@ -950,8 +962,9 @@ impl Shared {
 		self.size_class(extent, 8)
 	}
 
-	/// [`Self::bucket`] of a persistent frame target, in 1/4-octave steps
-	/// past 256 px. A resize replaces the frame at every step it crosses, and
+	/// [`Self::bucket`] of a persistent frame target that replaces another
+	/// or is a fragment's ([`View::frame_dims`]), in 1/4-octave steps past
+	/// 256 px. A resize replaces the frame at every step it crosses, and
 	/// the [`Recycler`] keeps the old ones for a while: finer steps would hold
 	/// more memory meanwhile than they save. Each is a `bucket` size too, so
 	/// a frame let go still serves other targets.

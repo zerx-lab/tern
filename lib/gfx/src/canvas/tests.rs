@@ -2499,7 +2499,8 @@ fn ensure_frame(canvas: &mut Canvas, sh: &Shared, device: &gpu::Device, px: [u32
 		window: None,
 		drawable: None,
 	};
-	canvas.frame.frame_dims = view.frame_dims(sh);
+	let held = canvas.frame.frame_target.as_ref().map(|t| [t.w, t.h]);
+	canvas.frame.frame_dims = view.frame_dims(sh, held);
 	canvas.ensure_frame(sh, device, view);
 }
 
@@ -2632,6 +2633,29 @@ fn small_resizes_keep_the_frame_target() {
 		assert_eq!(t.created, 0, "{w}x{h} keeps the target");
 	}
 	assert_eq!(draw(65, 64).created, 1, "beyond its bucket it takes another");
+}
+
+/// A window's first frame target leaves less unused than the 1/4-octave
+/// steps of a resize, and goes back to those once it is outgrown.
+#[test]
+fn a_window_opens_with_a_snug_frame_target() {
+	let gpu = Gpu::new().unwrap();
+	let renderer = Renderer::new(&gpu);
+	let sh = &renderer.sh;
+	let mut canvas = Canvas::new(&gpu.device);
+	let mut texels = |px| {
+		ensure_frame(&mut canvas, sh, &gpu.device, px);
+		let target = canvas.frame.frame_target.as_ref().unwrap();
+		u64::from(target.w) * u64::from(target.h)
+	};
+	let area = |[w, h]: [u32; 2]| u64::from(w) * u64::from(h);
+	let opened = [2560, 1600];
+	let first = texels(opened);
+	assert!(first < area(sh.frame_bucket(opened)), "{first} texels");
+	assert_eq!(texels([2540, 1590]), first, "a small resize keeps it");
+	let grown = [2700, 1600];
+	assert_eq!(texels(grown), area(sh.frame_bucket(grown)));
+	assert_eq!(texels(opened), area(sh.frame_bucket(opened)));
 }
 
 /// A window dragged from 1024 to 2048 px wide replaces its frame target only
