@@ -991,6 +991,9 @@ mod tests {
 		let app = window.app();
 		super::list(app, super::Page::Pulls);
 		app.session.new_tab_in(dir.path().to_owned());
+		// The keyboard moves along as the app draws: until then the pane left
+		// would claim the focus back.
+		app.render();
 		let elsewhere = app.session.focus_id();
 		assert_ne!(elsewhere, Some(asked));
 		run(&mut window, "github wait");
