@@ -768,13 +768,27 @@ const fn on_screen(_: &Host) -> bool {
 /// it when the system is `short` of memory, and asks for the frame that does
 /// so next. Turns that draw nothing run it too, in idle windows and in
 /// hidden ones whose host still runs frames.
-fn trim(renderer: &mut Renderer, gpu: &Gpu, short: &mut bool, host: &mut Host) {
+fn trim(
+	renderer: &mut Renderer,
+	gpu: &Gpu,
+	surface: Option<&Surface>,
+	short: &mut bool,
+	host: &mut Host,
+) {
 	if std::mem::take(short) {
 		renderer.release_unseen(gpu);
 	}
 	if let Some(due) = renderer.trim_fragments() {
 		host.request_frame_after(due.as_secs_f64());
 	}
+	#[cfg(target_os = "macos")]
+	if renderer.at_rest()
+		&& let Some(surface) = surface
+	{
+		surface.release_spares();
+	}
+	#[cfg(not(target_os = "macos"))]
+	let _ = surface;
 }
 
 /// Skip painting while the drawable pool or swap queue is full.
@@ -1897,7 +1911,7 @@ impl<D: Doc> DocWindow<D> {
 		};
 		// Hidden canvases age even while idle. Trim before present: trimming
 		// afterward would join the just-scheduled courier submission here.
-		trim(&mut self.renderer, &self.gpu, &mut self.short_of_memory, host);
+		trim(&mut self.renderer, &self.gpu, Some(surface), &mut self.short_of_memory, host);
 		if let Some(Prepared { scale, clear, web, now: painted_at }) = scene {
 			let source = if cfg!(any(target_os = "android", target_os = "ios", target_os = "macos")) {
 				FrameSource::Scene { scale, clear }
@@ -1914,7 +1928,7 @@ impl<D: Doc> DocWindow<D> {
 			self.stale |= redraw;
 			self.drawn_at = Some(now);
 			// The trim above ran before this frame, perhaps the last for long.
-			host.request_frame_after(Renderer::REST.as_secs_f64());
+			host.request_frame_after(Renderer::FIRST_TRIM.as_secs_f64());
 			sample.web = web;
 			sample.gfx = self.renderer.frame_timings();
 		}
@@ -2115,11 +2129,11 @@ impl<D: Doc> DocWindow<D> {
 		if std::mem::take(&mut self.left_screen) {
 			self.renderer.release_spares(&self.gpu);
 		}
-		trim(&mut self.renderer, &self.gpu, &mut self.short_of_memory, host);
+		trim(&mut self.renderer, &self.gpu, self.surface.as_ref(), &mut self.short_of_memory, host);
 		#[cfg(target_os = "macos")]
 		{
 			let proxy = host.proxy();
-			self.trim_waits = self.renderer.when_images_idle(move || proxy.wake());
+			self.trim_waits = self.renderer.when_gpu_idle(move || proxy.wake());
 		}
 	}
 

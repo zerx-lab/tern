@@ -52,6 +52,10 @@ versions (`src/changelog.rs`).
 
 - Windows open with their content already drawn, instead of showing up empty first
 
+#### macOS
+
+- Idle windows use less memory, most noticeably after scrolling or animations
+
 ## 1.0.7
 
 ### Changed
