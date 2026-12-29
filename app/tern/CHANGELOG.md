@@ -56,6 +56,10 @@ versions (`src/changelog.rs`).
 
 - Idle windows use less memory, most noticeably after scrolling or animations
 
+#### macOS
+
+- Tern opens with less CPU and memory from the second launch of a version on
+
 ## 1.0.7
 
 ### Changed

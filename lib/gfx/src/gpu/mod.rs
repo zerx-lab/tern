@@ -71,6 +71,14 @@ pub mod cache;
 #[cfg(any(target_os = "linux", target_os = "android", windows, test))]
 mod either;
 mod faults;
+#[cfg(any(
+	target_os = "linux",
+	target_os = "android",
+	windows,
+	target_os = "macos",
+	target_os = "ios"
+))]
+mod kept;
 #[cfg(any(target_os = "linux", test))]
 mod present_watch;
 #[cfg(target_os = "linux")]
