@@ -1,7 +1,8 @@
 [workspace]
 members = ["lib/*", "lib/theme-geist/fonts", "app/*", "sdk/rust"]
-# Patched third-party sources (see `[patch.crates-io]`) are not members.
-exclude = ["vendor/*"]
+# Patched third-party sources (see `[patch.crates-io]`) are not members, path
+# dependencies included. Cargo does not expand globs here.
+exclude = ["vendor"]
 resolver = "3"
 
 # Members inherit every key here (`version.workspace = true`, …) and opt into
@@ -154,7 +155,7 @@ accesskit_windows = "0.35.2"
 agent-client-protocol-schema = { version = "=1.13.0", default-features = false, features = ["unstable_session_fork", "unstable_plan_operations", "unstable_subagents"] }
 # stencil-platform (Android): the NativeActivity glue (lifecycle, input,
 # the native window, and the NDK bindings it re-exports).
-android-activity = { version = "0.6.1", features = ["native-activity"] }
+android-activity = { version = "0.6.1", path = "vendor/android-activity", features = ["native-activity"] }
 # stencil-db: the Arrow arrays Parquet decodes into and the kernels that sort
 # and gather them (the `parquet` reader's version).
 arrow-array = "60.1.0"
@@ -320,8 +321,8 @@ js-sys = "0.3"
 jxl-oxide = { version = "0.12.6", default-features = false }
 # stencil-gfx's OpenGL backend (Linux, Android): EGL, libEGL opened at run
 # time so machines without it still start (`dynamic`). Patched under
-# vendor/khronos-egl ([patch.crates-io]).
-khronos-egl = { version = "6.0.0", features = ["dynamic"] }
+# vendor/khronos-egl (see `[patch.crates-io]`).
+khronos-egl = { version = "6.0.0", path = "vendor/khronos-egl", features = ["dynamic"] }
 # stencil-term: POSIX shared memory for kitty graphics (`t=s`).
 # `extra_traits`, one build: runtime enables it; cc, jobserver and rustix
 # (build scripts) leave it off.
@@ -678,7 +679,7 @@ two-face = { version = "0.5.2", default-features = false }
 # stencil-ast: tree-sitter structural parsing and the 17 core linked grammars;
 # less common languages load on demand as WebAssembly modules from
 # stencil-hq/wasm-grammars (desktop only).
-tree-sitter = "0.26"
+tree-sitter = { version = "0.26", path = "vendor/tree-sitter" }
 tree-sitter-bash = "0.25"
 tree-sitter-c = "0.24"
 tree-sitter-cpp = "0.23"
@@ -957,7 +958,7 @@ windows-sys = { version = "0.61.2", features = [
 # (`dl-libxcb`: the GPU and libxkbcommon-x11 share its `xcb_connection_t`),
 # with XInput 2 pointers, touch and gestures, XKB keyboards, theme cursors,
 # SYNC resize counters, screen saver suspension and shaped child windows.
-x11rb = { version = "0.14.0", features = [
+x11rb = { version = "0.14.0", path = "vendor/x11rb", features = [
 	"allow-unsafe-code",
 	"cursor",
 	"damage",
@@ -1394,9 +1395,12 @@ rustflags = ["-Zlocation-detail=none", "--cfg=stencil_shipping", "-Zthreads=8"]
 # to let Tern access files on a network volume. Non-local mounts are skipped
 # before any read, as upstream's main branch does. The change is also kept as
 # vendor/sysinfo.patch; drop it once a release skips them itself.
+#
+# Only crates that third-party crates depend on too are patched here. The
+# others (android-activity, khronos-egl, tree-sitter, x11rb) are path
+# dependencies in `[workspace.dependencies]`: Cargo ignores this table when
+# another workspace depends on StencilKit, but follows the paths.
 [patch.crates-io]
-android-activity = { path = "vendor/android-activity" }
-khronos-egl = { path = "vendor/khronos-egl" }
 merman-core = { path = "vendor/merman-core" }
 merman-render = { path = "vendor/merman-render" }
 mio = { path = "vendor/mio" }
@@ -1404,5 +1408,3 @@ noq-proto = { path = "vendor/noq-proto" }
 syntect = { path = "vendor/syntect" }
 sysinfo = { path = "vendor/sysinfo" }
 tracing-core = { path = "vendor/tracing-core" }
-tree-sitter = { path = "vendor/tree-sitter" }
-x11rb = { path = "vendor/x11rb" }

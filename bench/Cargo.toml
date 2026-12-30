@@ -51,8 +51,5 @@ codegen-units = 16
 # The root's patched third-party sources that this graph uses (the root's
 # `[patch.crates-io]` says why; Cargo warns about patches nothing uses).
 [patch.crates-io]
-android-activity = { path = "../vendor/android-activity" }
-khronos-egl = { path = "../vendor/khronos-egl" }
 mio = { path = "../vendor/mio" }
 tracing-core = { path = "../vendor/tracing-core" }
-x11rb = { path = "../vendor/x11rb" }
